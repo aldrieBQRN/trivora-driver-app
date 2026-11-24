@@ -187,6 +187,9 @@ export interface CodingWarning {
 
 export interface IncomingBooking {
   id: number | string;
+  /** When this driver's offer runs out (device clock), set from the server's
+   * offer_expires_in_seconds when the request list was fetched. */
+  offerExpiresAtMs?: number;
   bookingCode: string;
   passengerName: string;
   passengerMobile: string;

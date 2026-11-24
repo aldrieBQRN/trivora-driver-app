@@ -3,7 +3,7 @@ import { View, Text, StyleSheet, TouchableOpacity, LayoutChangeEvent } from 'rea
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { COLORS, RADIUS, SPACING, TYPOGRAPHY, FONT_FAMILY } from '../constants/theme';
 import { useDriverShift } from '../context/DriverShiftContext';
-import { MessageSquare } from 'lucide-react-native';
+import { MessageSquare, ChevronLeft } from 'lucide-react-native';
 import TrivoraDriverMap from '../components/TrivoraDriverMap';
 import MapLocationNotice from '../components/MapLocationNotice';
 import SlideToAcceptSlider from '../components/SlideToAcceptSlider';
@@ -12,6 +12,7 @@ import RouteTimeline from '../components/RouteTimeline';
 import StatusBadge from '../components/StatusBadge';
 import AppBottomSheet, { BottomSheetView, BottomSheetRef } from '../components/AppBottomSheet';
 import { useLiveRoute } from '../hooks/useLiveRoute';
+import RideRequestList from '../components/RideRequestList';
 import type { IncomingBooking } from '../types';
 
 // Mirrors BookingDispatchService::ROUND_TIMEOUT_SECONDS on the backend (20 seconds per search round) — the backend,
@@ -21,6 +22,10 @@ const OFFER_TIMEOUT_SECONDS = 20;
 /** Derives the starting countdown from the backend's offerExpiresInSeconds or dispatchedAt timestamp rather than
  * always starting a fresh 20s on mount — so the driver's display aligns with the server's authoritative offer window. */
 function computeInitialCountdown(incoming?: IncomingBooking | null): number {
+  // Opened from the request list some seconds after it was fetched: count from the real expiry.
+  if (incoming?.offerExpiresAtMs != null) {
+    return Math.max(0, Math.min(OFFER_TIMEOUT_SECONDS, Math.ceil((incoming.offerExpiresAtMs - Date.now()) / 1000)));
+  }
   if (incoming?.offerExpiresInSeconds != null) {
     return Math.max(0, Math.min(OFFER_TIMEOUT_SECONDS, Math.round(incoming.offerExpiresInSeconds)));
   }
@@ -42,6 +47,9 @@ const SHEET_SNAP_FRACTION = 0.58;
 export default function DriverDispatchScreen() {
   const {
     incomingBooking,
+    incomingRequests,
+    setIncomingBooking,
+    dropExpiredRequests,
     acceptBooking,
     declineBooking,
     currentLat,
@@ -57,6 +65,7 @@ export default function DriverDispatchScreen() {
 
   useEffect(() => {
     setCountdown(computeInitialCountdown(incomingBooking));
+    isCancelledRef.current = false;
   }, [incomingBooking?.id]);
   const sheetRef = useRef<BottomSheetRef>(null);
   const insets = useSafeAreaInsets();
@@ -70,7 +79,9 @@ export default function DriverDispatchScreen() {
   const handleContainerLayout = (e: LayoutChangeEvent) => setContainerHeight(e.nativeEvent.layout.height);
   const bottomInset = containerHeight * SHEET_SNAP_FRACTION;
 
+  // One countdown per opened request: restarts when the driver opens another one from the list.
   useEffect(() => {
+    if (!incomingBooking) return undefined;
     const timer = setInterval(() => {
       setCountdown((prev) => {
         if (prev <= 1) {
@@ -81,10 +92,10 @@ export default function DriverDispatchScreen() {
       });
     }, 1000);
     return () => clearInterval(timer);
-  }, []);
+  }, [incomingBooking?.id]);
 
   useEffect(() => {
-    if (countdown === 0 && !isCancelledRef.current) {
+    if (countdown === 0 && incomingBooking && !isCancelledRef.current) {
       declineBooking();
     }
   }, [countdown]);
@@ -127,7 +138,18 @@ export default function DriverDispatchScreen() {
     setIsAccepting(false);
   };
 
-  if (!incomingBooking) return null;
+  // Several requests and none opened yet: the driver picks from the list.
+  if (!incomingBooking) {
+    return (
+      <RideRequestList
+        requests={incomingRequests}
+        onOpen={setIncomingBooking}
+        onDecline={declineBooking}
+        onExpire={dropExpiredRequests}
+      />
+    );
+  }
+  const otherRequests = incomingRequests.filter((r) => String(r.id) !== String(incomingBooking.id)).length;
   // The map mounts immediately (tiles start loading) whether or not GPS has arrived; a small
   // notice over it covers the wait/permission state instead of a full-screen blocker.
   const driverLocation =
@@ -176,6 +198,20 @@ export default function DriverDispatchScreen() {
           <Text style={[styles.countdownNumber, isUrgent && styles.countdownNumberUrgent]}>{countdown}</Text>
         </View>
       </View>
+
+      {/* Back to the full list when more requests are open; the opened one is not declined. */}
+      {otherRequests > 0 && (
+        <TouchableOpacity
+          style={[styles.backChip, { top: insets.top + SPACING.sm }]}
+          onPress={() => setIncomingBooking(null)}
+          disabled={isAccepting}
+          accessibilityRole="button"
+          accessibilityLabel={`Back to all ${otherRequests + 1} ride requests`}
+        >
+          <ChevronLeft size={16} color="#FFFFFF" />
+          <Text style={styles.backChipText}>All requests ({otherRequests + 1})</Text>
+        </TouchableOpacity>
+      )}
 
       <AppBottomSheet ref={sheetRef} snapPoints={SNAP_POINTS} index={0}>
         <BottomSheetView style={[styles.sheetContent, { paddingBottom: insets.bottom + SPACING.md }]}>
@@ -269,6 +305,23 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
     backgroundColor: 'rgba(255,255,255,0.06)',
+  },
+  backChip: {
+    position: 'absolute',
+    left: SPACING.md,
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 2,
+    paddingVertical: 6,
+    paddingLeft: 8,
+    paddingRight: 12,
+    borderRadius: RADIUS.full,
+    backgroundColor: 'rgba(255,255,255,0.16)',
+  },
+  backChipText: {
+    ...TYPOGRAPHY.caption,
+    fontWeight: '700',
+    color: '#FFFFFF',
   },
   countdownRingUrgent: {
     borderColor: COLORS.danger,

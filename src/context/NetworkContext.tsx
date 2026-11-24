@@ -44,7 +44,7 @@ export function NetworkProvider({ children }: NetworkProviderProps) {
       try {
         const res = await fetch(`${getApiBaseUrl()}/health`, {
           method: 'GET',
-          headers: { Accept: 'application/json' },
+          headers: { Accept: 'application/json', 'ngrok-skip-browser-warning': 'true' },
           signal: backendController.signal,
         });
         clearTimeout(backendTimer);

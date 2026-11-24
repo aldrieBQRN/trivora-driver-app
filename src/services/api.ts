@@ -96,6 +96,9 @@ async function request<T = any>(endpoint: string, options: RequestInit = {}): Pr
   const headers: Record<string, string> = {
     ...(isFormData ? {} : { 'Content-Type': 'application/json' }),
     Accept: 'application/json',
+    // ngrok's free tunnel answers browser GETs with its own warning page unless this is sent;
+    // only the web preview needs it, and any other server ignores it.
+    'ngrok-skip-browser-warning': 'true',
     ...(authToken ? { Authorization: `Bearer ${authToken}` } : {}),
     ...(options.headers as Record<string, string>),
   };

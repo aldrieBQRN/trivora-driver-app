@@ -64,7 +64,9 @@ type PushedScreen = 'tracking_settings' | 'qr_code' | 'gcash_settings' | 'select
 
 function DriverAppNavigator() {
   const { isAuthenticated, isRestoring, needsTricycleSelection, finishTricycleSelection } = useDriverAuth();
-  const { rideState, incomingBooking, setRideState, setIncomingBooking, setActiveBooking } = useDriverShift();
+  const { rideState, incomingBooking, incomingRequests, setRideState, setIncomingBooking, setActiveBooking } = useDriverShift();
+  // Several open ride requests show as a list on the request screen even before one is opened.
+  const hasRideRequest = !!incomingBooking || incomingRequests.length > 0;
   const { session: qrSession } = useQrSession();
   // Manual Ride (walk-in passenger without the app): its screen opens from Home or on resume.
   const { isOpen: isManualRideVisible, ride: manualRide } = useManualRide();
@@ -166,14 +168,14 @@ function DriverAppNavigator() {
     );
   }
 
-  const isRideFlowActive = rideState !== 'idle' || !!incomingBooking;
+  const isRideFlowActive = rideState !== 'idle' || hasRideRequest;
   const isSelectingTricycle = isAuthenticated && needsTricycleSelection && !isRideFlowActive;
   // Only the map-driven ride states render full-bleed (they manage their own insets via
   // ScreenHeader's overlay variant); fare_collect is a plain content screen and keeps the
   // normal padded safe area.
   const isMapRideState =
     rideState === 'dispatch' ||
-    (incomingBooking && rideState === 'idle') ||
+    (hasRideRequest && rideState === 'idle') ||
     rideState === 'accepted' ||
     rideState === 'arrived' ||
     rideState === 'in_transit';
@@ -267,7 +269,7 @@ function DriverAppNavigator() {
     }
 
     if (isRideFlowActive) {
-      if (rideState === 'dispatch' || (incomingBooking && rideState === 'idle')) {
+      if (rideState === 'dispatch' || (hasRideRequest && rideState === 'idle')) {
         return <DriverDispatchScreen />;
       }
       if (rideState === 'accepted' || rideState === 'arrived') {

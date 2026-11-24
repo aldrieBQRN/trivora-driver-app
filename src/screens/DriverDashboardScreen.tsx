@@ -11,6 +11,7 @@ import { useQrSession } from '../context/QrSessionContext';
 import { useManualRide } from '../context/ManualRideContext';
 import TrivoraDriverMap from '../components/TrivoraDriverMap';
 import MapLocationNotice from '../components/MapLocationNotice';
+import DailyGuideCard from '../components/DailyGuideCard';
 import Button from '../components/Button';
 import FloatingIconButton from '../components/FloatingIconButton';
 import Avatar from '../components/Avatar';
@@ -380,6 +381,11 @@ export default function DriverDashboardScreen({
               ) : null}
             </View>
           </View>
+        )}
+
+        {/* Today's reminder (coding day, or a safety tip); closable for the rest of the day. */}
+        {!isRestricted && (
+          <DailyGuideCard codingStatus={driver?.codingStatus || driver?.tricycle?.codingStatus} compact={isCompact} />
         )}
 
         {/* Work status — a small status pill (the only colour) and a plain headline; GPS source

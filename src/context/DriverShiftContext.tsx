@@ -120,6 +120,10 @@ interface DriverShiftContextType {
   codingWarning: CodingWarning | null;
   incomingBooking: IncomingBooking | null;
   setIncomingBooking: (booking: IncomingBooking | null) => void;
+  /** Every ride request currently offered to this driver (several passengers can book nearby at
+   * once). `incomingBooking` is the one the driver opened; with exactly one request it opens by
+   * itself, with more the driver picks from the list. */
+  incomingRequests: IncomingBooking[];
   activeBooking: IncomingBooking | null;
   setActiveBooking: (booking: IncomingBooking | null) => void;
   rideState: 'idle' | 'dispatch' | 'accepted' | 'arrived' | 'in_transit' | 'fare_collect';
@@ -132,7 +136,11 @@ interface DriverShiftContextType {
   averageRating: number | null;
   historyList: RideHistoryItem[];
   acceptBooking: () => void;
-  declineBooking: () => void;
+  /** Declines the given request, or the opened one when no id is given. */
+  declineBooking: (bookingId?: number | string) => void;
+  /** Removes requests whose offer time has run out (no server call: an offer that ran out is
+   * already gone server-side). With none left, the app goes back to the home screen. */
+  dropExpiredRequests: () => void;
   setStatusArrived: () => void;
   setStatusInTransit: () => void;
   completeTrip: () => void;
@@ -271,6 +279,7 @@ export function DriverShiftProvider({ children }: { children: ReactNode }) {
   const [codingWarning, setCodingWarning] = useState<CodingWarning | null>(null);
 
   const [incomingBooking, setIncomingBooking] = useState<IncomingBooking | null>(null);
+  const [incomingRequests, setIncomingRequests] = useState<IncomingBooking[]>([]);
   const [activeBooking, setActiveBooking] = useState<IncomingBooking | null>(null);
   const [rideState, setRideState] = useState<'idle' | 'dispatch' | 'accepted' | 'arrived' | 'in_transit' | 'fare_collect'>('idle');
   // A booked ride the driver is carrying out right now. GPS keeps being tracked (including in the
@@ -1187,6 +1196,7 @@ export function DriverShiftProvider({ children }: { children: ReactNode }) {
     if (!canReceiveRequests || !driver) {
       // Offline, busy or signed out: no ride request in the phone's tray can be acted on.
       dismissStaleBookingRequests([]);
+      setIncomingRequests([]);
       return;
     }
 
@@ -1203,6 +1213,17 @@ export function DriverShiftProvider({ children }: { children: ReactNode }) {
         // a booking no longer offered here (taken by another driver, expired, cancelled) goes.
         dismissStaleBookingRequests(list.map((b) => b.id));
 
+        // The whole queue, for the list the driver picks from when several requests are open.
+        const receivedAt = Date.now();
+        // An offer with no time left is already over: never show it.
+        const live = list.filter((b) => b.offer_expires_in_seconds == null || Number(b.offer_expires_in_seconds) > 0);
+        const mapped: IncomingBooking[] = live.map((b) => ({
+          ...mapBookingRecordToIncoming(b, currentLat ?? undefined, currentLng ?? undefined),
+          offerExpiresAtMs:
+            b.offer_expires_in_seconds != null ? receivedAt + Number(b.offer_expires_in_seconds) * 1000 : undefined,
+        }));
+        setIncomingRequests(mapped);
+
         setIncomingBooking((prev) => {
           if (prev) {
             // Already showing a specific request to the driver — only check whether THAT one is
@@ -1218,10 +1239,9 @@ export function DriverShiftProvider({ children }: { children: ReactNode }) {
               dispatchRadiusM: matching.dispatch_radius_m != null ? Number(matching.dispatch_radius_m) : prev.dispatchRadiusM,
             };
           }
-          // Nothing shown yet — surface the newest eligible request, same as before.
-          return list.length > 0
-            ? mapBookingRecordToIncoming(list[0], currentLat ?? undefined, currentLng ?? undefined)
-            : null;
+          // Nothing opened yet: a single request opens by itself, same as before. With two or
+          // more the driver chooses from the list instead of being handed the first one.
+          return mapped.length === 1 ? mapped[0] : null;
         });
       } catch {}
     };
@@ -1346,11 +1366,14 @@ export function DriverShiftProvider({ children }: { children: ReactNode }) {
         : requestedBooking;
       setActiveBooking(confirmed);
       setIncomingBooking(null);
+      // The server releases this driver's other offers; drop them here too.
+      setIncomingRequests([]);
       setIsAvailableState(false);
       setRideState('accepted');
     } catch (err: any) {
       if (err?.status === 409) {
         showToast('Another driver already accepted this request.', 'info');
+        setIncomingRequests((reqs) => reqs.filter((r) => String(r.id) !== String(requestedBooking.id)));
         setIncomingBooking(null);
         pollPendingRequestsRef.current().catch(() => {});
         return;
@@ -1364,11 +1387,20 @@ export function DriverShiftProvider({ children }: { children: ReactNode }) {
   // only cleared local state, so the same booking (still 'pending' for every other driver) came
   // right back on the next 6-second tick. Fire-and-forget: the UI clears immediately either way,
   // same as before, since there's nothing for the driver to wait on here.
-  const declineBooking = () => {
-    if (incomingBooking) {
-      driverApi.declineBooking(incomingBooking.id).catch(() => {});
+  const dropExpiredRequests = () => {
+    const now = Date.now();
+    setIncomingRequests((reqs) => reqs.filter((r) => r.offerExpiresAtMs == null || r.offerExpiresAtMs > now));
+  };
+
+  const declineBooking = (bookingId?: number | string) => {
+    const id = bookingId ?? incomingBooking?.id;
+    if (id != null) {
+      driverApi.declineBooking(id).catch(() => {});
+      setIncomingRequests((reqs) => reqs.filter((r) => String(r.id) !== String(id)));
     }
-    setIncomingBooking(null);
+    if (bookingId == null || String(bookingId) === String(incomingBooking?.id)) {
+      setIncomingBooking(null);
+    }
     pollPendingRequestsRef.current().catch(() => {});
   };
 
@@ -1488,6 +1520,8 @@ export function DriverShiftProvider({ children }: { children: ReactNode }) {
         codingWarning,
         incomingBooking,
         setIncomingBooking,
+        incomingRequests,
+        dropExpiredRequests,
         activeBooking,
         setActiveBooking,
         rideState,
