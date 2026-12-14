@@ -802,6 +802,12 @@ export function DriverShiftProvider({ children }: { children: ReactNode }) {
     // decide there's "nothing new" to report and stop invoking the callback, regardless of
     // distanceInterval). Explicitly polling guarantees a request every interval regardless of
     // whether the native layer thinks the position "changed."
+    // Web preview only: a laptop browser rarely produces a new fix (no GPS chip, and it keeps
+    // returning its saved one with the original time). The computer isn't moving, so its last
+    // position is still where it is now: keep it for the session and send it with the current
+    // time, or the unit goes No Signal after 60 s. Phones are unaffected.
+    let webLastPosition: Location.LocationObject | null = null;
+
     const pollOnce = async () => {
       // Claim this cycle's transmission slot up front, anchored to the TICK rather than to
       // however long the fix takes. Recording the slot only after a variable-length GPS fix
@@ -833,7 +839,8 @@ export function DriverShiftProvider({ children }: { children: ReactNode }) {
           lastKnown && Date.now() - lastKnown.timestamp <= RECENT_FIX_MAX_AGE_MS && lastKnown.timestamp > lastSentFixAtRef.current
             ? lastKnown
             : null;
-        const position = fresh ?? recentFix;
+        if (Platform.OS === 'web' && (fresh ?? lastKnown)) webLastPosition = (fresh ?? lastKnown) as Location.LocationObject;
+        const position = Platform.OS === 'web' ? fresh ?? lastKnown ?? webLastPosition : fresh ?? recentFix;
 
         if (cancelled || !position) {
           // No fix to send — hand the slot back so the position watch can still cover this window.
@@ -850,7 +857,7 @@ export function DriverShiftProvider({ children }: { children: ReactNode }) {
             longitude: position.coords.longitude,
             speed_kmh: nextSpeedKmh ?? speedKmh,
             heading_deg: nextHeading ?? headingDeg,
-            recorded_at: new Date(position.timestamp).toISOString(),
+            recorded_at: new Date(Platform.OS === 'web' ? Date.now() : position.timestamp).toISOString(),
           });
         }
       } catch {
