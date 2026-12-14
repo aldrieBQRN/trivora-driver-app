@@ -383,7 +383,7 @@ export default function DriverDashboardScreen({
           </View>
         )}
 
-        {/* Today's reminder (coding day, or a safety tip); closable for the rest of the day. */}
+        {/* This login's reminder (safety tip, plus any coding-day notice); closable until the next login. */}
         {!isRestricted && (
           <DailyGuideCard codingStatus={driver?.codingStatus || driver?.tricycle?.codingStatus} compact={isCompact} />
         )}

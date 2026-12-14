@@ -1,7 +1,6 @@
 /**
- * Daily reminders on the Driver App home screen: road safety and driving rules, built in, in
- * English like the rest of the app. One reminder per day, the same for every driver that day,
- * rotating through the list. On the unit's coding day and the day before, a short coding notice
+ * Reminders on the Driver App home screen: road safety and driving rules, built in, in English
+ * like the rest of the app. Every login shows the next one in the list (utils/loginGuide). On the unit's coding day and the day before, a short coding notice
  * is added below the reminder.
  */
 export interface DriverTip {
@@ -48,27 +47,17 @@ export interface CodingNotice {
   text: string;
 }
 
-export interface DailyGuide {
+export interface DriverGuide {
   tip: DriverTip;
   coding: CodingNotice | null;
 }
 
-/** Local date as YYYY-MM-DD: the key a dismissed card is remembered under for the rest of the day. */
-export function todayKey(now: Date = new Date()): string {
-  const m = String(now.getMonth() + 1).padStart(2, '0');
-  const d = String(now.getDate()).padStart(2, '0');
-  return `${now.getFullYear()}-${m}-${d}`;
-}
-
 /**
- * Today's reminder for this driver. `restrictedDays` are the unit's coding days (day names, from
+ * The reminder for this login, by its place in the list. `restrictedDays` are the unit's coding days (day names, from
  * the server's coding status); `restrictedToday` is the server's own verdict for today.
  */
-export function dailyGuideFor(restrictedDays: string[] | undefined, restrictedToday: boolean, now: Date = new Date()): DailyGuide {
-  // Same reminder for every driver on a given day, a different one the next day.
-  const startOfYear = new Date(now.getFullYear(), 0, 0);
-  const dayOfYear = Math.floor((now.getTime() - startOfYear.getTime()) / 86400000);
-  const tip = DRIVER_TIPS[dayOfYear % DRIVER_TIPS.length];
+export function guideFor(index: number, restrictedDays: string[] | undefined, restrictedToday: boolean, now: Date = new Date()): DriverGuide {
+  const tip = DRIVER_TIPS[index % DRIVER_TIPS.length];
 
   const days = restrictedDays ?? [];
   const today = DAYS[now.getDay()];

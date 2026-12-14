@@ -7,6 +7,7 @@ import {
   clearDriverSession,
   restoreDriverSession,
 } from '../services/secureStorage';
+import { nextLoginGuide } from '../utils/loginGuide';
 
 interface DriverAuthContextType {
   driver: DriverProfile | null;
@@ -61,6 +62,7 @@ export function DriverAuthProvider({ children }: { children: ReactNode }) {
   };
 
   const login = (driverData: DriverProfile, token: string | null = null) => {
+    nextLoginGuide();
     setDriver(driverData);
     // A fresh sign-in (not a restored session) asks which tricycle to drive when there are 2+.
     setNeedsTricycleSelection((driverData.tricycles?.length ?? 0) > 1);

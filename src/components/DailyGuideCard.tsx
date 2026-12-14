@@ -1,12 +1,10 @@
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { View, Text, StyleSheet, TouchableOpacity } from 'react-native';
-import AsyncStorage from '@react-native-async-storage/async-storage';
 import { ShieldCheck, CalendarClock, X } from 'lucide-react-native';
 import { COLORS, RADIUS, SPACING, TYPOGRAPHY } from '../constants/theme';
-import { dailyGuideFor, todayKey } from '../constants/driverGuides';
+import { guideFor } from '../constants/driverGuides';
+import { closeLoginGuide, readLoginGuide } from '../utils/loginGuide';
 import type { CodingStatus } from '../types';
-
-const DISMISSED_KEY = '@trivora_daily_guide_dismissed';
 
 interface Props {
   codingStatus?: CodingStatus | null;
@@ -14,32 +12,32 @@ interface Props {
 }
 
 /**
- * Today's reminder: one road-safety or driving-rule reminder on the home panel, styled like the
+ * This login's reminder: one road-safety or driving-rule reminder on the home panel, styled like the
  * panel's other banners (Franchise Suspended). On the unit's coding day and the day before, a
- * short coding notice is added at the bottom. The ✕ hides it for the rest of the day; a new
- * reminder shows the next day.
+ * short coding notice is added at the bottom. The ✕ hides it until the next login,
+ * which shows a new reminder.
  */
 export default function DailyGuideCard({ codingStatus, compact = false }: Props) {
-  const [dismissedOn, setDismissedOn] = useState<string | null | undefined>(undefined);
-  const today = todayKey();
+  // Null until storage is read (so a card already closed never flashes on open), and once closed.
+  const [index, setIndex] = useState<number | null>(null);
 
   useEffect(() => {
-    AsyncStorage.getItem(DISMISSED_KEY)
-      .then((v) => setDismissedOn(v))
-      .catch(() => setDismissedOn(null));
+    let active = true;
+    readLoginGuide().then((g) => {
+      if (active && !g.closed) setIndex(g.index);
+    });
+    return () => {
+      active = false;
+    };
   }, []);
 
-  const { tip, coding } = useMemo(
-    () => dailyGuideFor(codingStatus?.restricted_days, !!codingStatus?.is_restricted_today),
-    [codingStatus?.restricted_days, codingStatus?.is_restricted_today, today]
-  );
+  if (index === null) return null;
 
-  // Wait for storage so a card closed earlier today never flashes on open.
-  if (dismissedOn === undefined || dismissedOn === today) return null;
+  const { tip, coding } = guideFor(index, codingStatus?.restricted_days, !!codingStatus?.is_restricted_today);
 
   const dismiss = () => {
-    setDismissedOn(today);
-    AsyncStorage.setItem(DISMISSED_KEY, today).catch(() => {});
+    setIndex(null);
+    closeLoginGuide();
   };
 
   const codingToday = coding?.kind === 'today';
@@ -69,7 +67,7 @@ export default function DailyGuideCard({ codingStatus, compact = false }: Props)
         onPress={dismiss}
         hitSlop={{ top: 10, bottom: 10, left: 10, right: 10 }}
         accessibilityRole="button"
-        accessibilityLabel="Hide today's reminder"
+        accessibilityLabel="Hide this reminder"
         style={styles.close}
       >
         <X size={14} color={COLORS.textMuted} />
