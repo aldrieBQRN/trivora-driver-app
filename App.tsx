@@ -2,6 +2,7 @@ import React, { useState, useEffect, useRef } from 'react';
 import { View, StyleSheet, Platform, ActivityIndicator } from 'react-native';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { StatusBar } from 'expo-status-bar';
+import * as Updates from 'expo-updates';
 import { SafeAreaProvider, SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
 import { DriverAuthProvider, useDriverAuth } from './src/context/DriverAuthContext';
 import { DriverShiftProvider, useDriverShift } from './src/context/DriverShiftContext';
@@ -159,6 +160,23 @@ function DriverAppNavigator() {
       setActiveTab('home');
     }
   }, [pendingTarget, isAuthenticated]);
+
+  // A new app update is put to use as soon as it is downloaded, not only on a later launch, but
+  // never in the middle of a ride, a ride request or a walk-in session.
+  const [updateReady, setUpdateReady] = useState(false);
+  useEffect(() => {
+    if (__DEV__ || !Updates.isEnabled) return;
+    Updates.checkForUpdateAsync()
+      .then((check) => (check.isAvailable ? Updates.fetchUpdateAsync() : null))
+      .then((fetched) => {
+        if (fetched?.isNew) setUpdateReady(true);
+      })
+      .catch(() => {});
+  }, []);
+  const isBusyForUpdate = rideState !== 'idle' || hasRideRequest || hasQrSession || isManualRideVisible;
+  useEffect(() => {
+    if (updateReady && !isBusyForUpdate) Updates.reloadAsync().catch(() => {});
+  }, [updateReady, isBusyForUpdate]);
 
   if (isRestoring) {
     return (
